@@ -25,11 +25,11 @@ public interface ReservationRepository extends JpaRepository<ReservationEntity, 
     @Query("SELECT r.id from ReservationEntity r WHERE r.room.id = :roomId" +
             " AND :startDate < r.endDate" +
             " AND r.startDate < :endDate" +
-            " AND r.status = :status")
+            " AND r.status in :statuses")
     List<Long> findConflictReservationIds (@Param("roomId") Long roomId,
                                            @Param("startDate") LocalDate startDate,
                                            @Param("endDate") LocalDate endDate,
-                                           @Param("status") ReservationStatus status);
+                                           @Param("statuses") List<ReservationStatus> statuses);
 
     @Query("select r from ReservationEntity r where (:roomId IS NULL OR r.room.id = :roomId)" +
             " and (:userId IS NULL OR r.user.id = :userId)")

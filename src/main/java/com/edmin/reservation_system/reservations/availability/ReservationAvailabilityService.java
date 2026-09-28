@@ -15,6 +15,11 @@ public class ReservationAvailabilityService {
     private final Logger log = LoggerFactory.getLogger(ReservationAvailabilityService.class);
     private final ReservationRepository repository;
 
+    private final List<ReservationStatus> activeStatuses = List.of(
+            ReservationStatus.APPROVED,
+            ReservationStatus.PENDING
+    );
+
 
     public ReservationAvailabilityService(ReservationRepository repository) {
         this.repository = repository;
@@ -27,7 +32,7 @@ public class ReservationAvailabilityService {
             throw new IllegalArgumentException("start date must be 1 day earlier than end date");
         }
 
-        List<Long> conflictingIds = repository.findConflictReservationIds(roomId, startDate, endDate, ReservationStatus.APPROVED);
+        List<Long> conflictingIds = repository.findConflictReservationIds(roomId, startDate, endDate, activeStatuses);
         if (conflictingIds.isEmpty()) {
             return true;
         }
@@ -41,10 +46,11 @@ public class ReservationAvailabilityService {
         }
 
         List<Long> conflictingIds = repository.findConflictReservationIds(
-                roomId, startDate, endDate, ReservationStatus.APPROVED);
+                roomId, startDate, endDate, activeStatuses);
 
-        conflictingIds.remove(excludeReservationId);
+        boolean hasConflicts = conflictingIds.stream()
+                .anyMatch(id -> !id.equals(excludeReservationId));
 
-        return conflictingIds.isEmpty();
+        return !hasConflicts;
     }
 }
