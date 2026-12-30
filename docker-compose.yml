@@ -25,8 +25,10 @@ services:
       - SPRING_DATASOURCE_URL=jdbc:postgresql://reservation-postgres:5432/${DB_NAME:-postgres}
       - SPRING_DATASOURCE_USERNAME=${DB_USERNAME:-postgres}
       - SPRING_DATASOURCE_PASSWORD=${DB_PASSWORD:-postgres}
-      - JWT_SECRET=${JWT_SECRET}
+      - JWT_SECRET=${JWT_SECRET:-super-secret-dev-jwt-key-at-least-32-chars-long}
       - JWT_EXPIRATION_MS=${JWT_EXPIRATION_MS:-900000}
+      - APP_ADMIN_EMAIL=${APP_ADMIN_EMAIL:-admin@example.com}
+      - APP_ADMIN_PASSWORD=${APP_ADMIN_PASSWORD:-admin123}
     depends_on:
       db:
         condition: service_healthy
