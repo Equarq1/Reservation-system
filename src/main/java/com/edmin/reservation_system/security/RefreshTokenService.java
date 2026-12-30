@@ -2,6 +2,7 @@ package com.edmin.reservation_system.security;
 
 import com.edmin.reservation_system.users.UserEntity;
 import com.edmin.reservation_system.users.UserRepository;
+import jakarta.persistence.EntityNotFoundException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,10 +27,10 @@ public class RefreshTokenService {
     @Transactional
     public RefreshTokenEntity createRefreshToken(Long userId) {
         UserEntity user = userRepository.findById(userId)
-                .orElseThrow(() -> new RuntimeException("User not found"));
+                .orElseThrow(() -> new EntityNotFoundException("User not found"));
 
-        // Удаляем старый токен пользователя, если он существует (1 сессия на пользователя)
         refreshTokenRepository.deleteByUser(user);
+        refreshTokenRepository.flush();
 
         RefreshTokenEntity refreshToken = new RefreshTokenEntity();
         refreshToken.setUser(user);
@@ -42,7 +43,7 @@ public class RefreshTokenService {
     public RefreshTokenEntity verifyExpiration(RefreshTokenEntity token) {
         if (token.getExpiryDate().compareTo(Instant.now()) < 0) {
             refreshTokenRepository.delete(token);
-            throw new RuntimeException("Refresh token status expired. Please sign in again");
+            throw new TokenRefreshException("Refresh token expired. Please sign in again");
         }
         return token;
     }

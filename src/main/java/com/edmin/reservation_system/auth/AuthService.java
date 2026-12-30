@@ -3,11 +3,13 @@ package com.edmin.reservation_system.auth;
 import com.edmin.reservation_system.security.*;
 import com.edmin.reservation_system.users.UserEntity;
 import com.edmin.reservation_system.users.UserRepository;
-import jakarta.transaction.Transactional;
+
+import jakarta.persistence.EntityNotFoundException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AuthService {
@@ -47,14 +49,14 @@ public class AuthService {
     @Transactional
     public JwtAuthResponse login(LoginRequest dto) {
         authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(dto.email(), dto.password()));
-        UserEntity user = userRepository.findByEmail(dto.email()).orElseThrow(() -> new RuntimeException("User not found"));
+        UserEntity user = userRepository.findByEmail(dto.email()).orElseThrow(() -> new EntityNotFoundException("User not found"));
         String token = jwtUtils.generateToken(user.getEmail());
         RefreshTokenEntity refreshToken = refreshTokenService.createRefreshToken(user.getId());
         return new JwtAuthResponse(token, refreshToken.getToken());
     }
 
 
-    @Transactional
+    @Transactional(noRollbackFor = TokenRefreshException.class)
     public JwtAuthResponse refreshAccessToken(RefreshTokenRequest request) {
         return refreshTokenRepository.findByToken(request.refreshToken())
                 .map(refreshTokenService::verifyExpiration)
@@ -64,7 +66,7 @@ public class AuthService {
                     RefreshTokenEntity newRefreshToken = refreshTokenService.createRefreshToken(user.getId());
                     return new JwtAuthResponse(newAccessToken, newRefreshToken.getToken());
                 })
-                .orElseThrow(() -> new RuntimeException("Refresh token is not in database!"));
+                .orElseThrow(() -> new TokenRefreshException("Refresh token is not in database!"));
     }
 
     @Transactional
