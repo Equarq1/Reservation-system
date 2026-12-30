@@ -3,7 +3,9 @@ package com.edmin.reservation_system.rooms;
 import com.edmin.reservation_system.users.CustomUserDetails;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,31 +35,31 @@ public class RoomService {
 
     @Transactional(readOnly = true)
     public Page<RoomResponse> searchAllByFilter(RoomSearchFilter filter, CustomUserDetails user) {
-        boolean isAdmin =  user != null && user.getAuthorities().stream().anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"));
-        int pageSize = filter.pageSize() != null ? filter.pageSize() : 10;
-        int pageNumber = filter.pageNumber() != null ? filter.pageNumber() : 0;
-        Pageable pageable = Pageable.ofSize(pageSize).withPage(pageNumber);
-        Page<RoomEntity> entities;
-        if (isAdmin) {
-            entities = repository.searchAllByFilter(
-                filter.name(),
-                filter.type(),
-                filter.capacity(),
-                null,
-                pageable
-            );
+        boolean isAdmin = user != null && user.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+
+        int pageSize = filter.pageSize() != null ? Math.min(Math.max(filter.pageSize(), 1), 100) : 10;
+        int pageNumber = filter.pageNumber() != null ? Math.max(filter.pageNumber(), 0) : 0;
+        Pageable pageable = PageRequest.of(pageNumber, pageSize);
+
+        Specification<RoomEntity> spec = Specification.where(null);
+        if (filter.name() != null && !filter.name().isBlank()) {
+            spec = spec.and((root, query, cb) ->
+                    cb.like(cb.lower(root.get("name")), "%" + filter.name().toLowerCase() + "%"));
         }
-        else {
-            entities = repository.searchAllByFilter(
-                filter.name(),
-                filter.type(),
-                filter.capacity(),
-                RoomStatus.AVAILABLE,
-                pageable
-            );
+        if (filter.type() != null) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("type"), filter.type()));
         }
-        return entities.map(mapper::toDomain);
+        if (filter.capacity() != null) {
+            spec = spec.and((root, query, cb) -> cb.greaterThanOrEqualTo(root.get("capacity"), filter.capacity()));
+        }
+        if (!isAdmin) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("status"), RoomStatus.AVAILABLE));
+        }
+
+        return repository.findAll(spec, pageable).map(mapper::toDomain);
     }
+
 
     @Transactional
     @PreAuthorize("hasRole('ADMIN')")
@@ -88,6 +90,9 @@ public class RoomService {
     @Transactional
     @PreAuthorize("hasRole('ADMIN')")
     public void deleteRoom(Long id) {
+        if (!repository.existsById(id)) {
+            throw new EntityNotFoundException("Room not found with id = " + id);
+        }
         repository.deleteById(id);
     }
 

@@ -8,6 +8,8 @@ import com.edmin.reservation_system.users.CustomUserDetails;
 import com.edmin.reservation_system.users.UserEntity;
 import com.edmin.reservation_system.users.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,17 +51,23 @@ public class ReservationService {
 
     @Transactional(readOnly = true)
     public Page<ReservationResponse> searchAllByFilter(ReservationSearchFilter filter, CustomUserDetails userDetails) {
-        boolean isAdmin = userDetails.getAuthorities().stream().anyMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"));
+        boolean isAdmin = userDetails.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
         Long targetUserId = isAdmin ? filter.userId() : userDetails.getId();
-        int pageSize = filter.pageSize() != null ? filter.pageSize() : 10;
-        int pageNumber = filter.pageNumber() != null ? filter.pageNumber() : 0;
-        Pageable pageable  = Pageable.ofSize(pageSize).withPage(pageNumber);
-        Page<ReservationEntity> allEntities = repository.searchAllByFilter(
-                filter.roomId(),
-                targetUserId,
-                pageable
-        );
-        return allEntities.map(mapper::toDomain);
+
+        int pageSize = filter.pageSize() != null ? Math.min(Math.max(filter.pageSize(), 1), 100) : 10;
+        int pageNumber = filter.pageNumber() != null ? Math.max(filter.pageNumber(), 0) : 0;
+        Pageable pageable = PageRequest.of(pageNumber, pageSize);
+
+        Specification<ReservationEntity> spec = Specification.where(null);
+        if (filter.roomId() != null) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("room").get("id"), filter.roomId()));
+        }
+        if (targetUserId != null) {
+            spec = spec.and((root, query, cb) -> cb.equal(root.get("user").get("id"), targetUserId));
+        }
+
+        return repository.findAll(spec, pageable).map(mapper::toDomain);
     }
 
     @Transactional
@@ -140,13 +148,23 @@ public class ReservationService {
     public ReservationResponse approveReservation(Long id) {
         ReservationEntity reservationEntity = repository.findById(id).orElseThrow(() -> new EntityNotFoundException("Not found reservation by id = " + id));
 
+        if (reservationEntity.getStartDate().isBefore(LocalDate.now())) {
+            throw new IllegalStateException("Cannot approve reservation in the past");
+        }
+
         if (reservationEntity.getStatus() != ReservationStatus.PENDING) {
             throw new IllegalStateException("Cannot approve reservation, status = " + reservationEntity.getStatus());
         }
 
-        roomRepository.findByIdWithLock(reservationEntity.getRoom().getId()).orElseThrow(() -> new EntityNotFoundException("Room not found with id = " + reservationEntity.getRoom().getId()));
+        RoomEntity room = roomRepository.findByIdWithLock(reservationEntity.getRoom().getId())
+                .orElseThrow(() -> new EntityNotFoundException("Room not found with id = " + reservationEntity.getRoom().getId()));
 
-        boolean isAvailableToApprove = availabilityService.isReservationAvailable(reservationEntity.getRoom().getId(), reservationEntity.getStartDate(), reservationEntity.getEndDate());
+        if (room.getStatus() != RoomStatus.AVAILABLE) {
+            throw new IllegalStateException("Cannot approve reservation because room is not AVAILABLE");
+        }
+
+
+        boolean isAvailableToApprove = availabilityService.isReservationAvailableForUpdate(reservationEntity.getRoom().getId(), reservationEntity.getStartDate(), reservationEntity.getEndDate(), id);
         if (!isAvailableToApprove) {
             throw new IllegalStateException("Cannot approve reservation because of conflict");
         }

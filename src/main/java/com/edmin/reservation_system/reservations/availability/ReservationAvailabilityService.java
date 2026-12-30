@@ -2,6 +2,10 @@ package com.edmin.reservation_system.reservations.availability;
 
 import com.edmin.reservation_system.reservations.ReservationRepository;
 import com.edmin.reservation_system.reservations.ReservationStatus;
+import com.edmin.reservation_system.rooms.RoomEntity;
+import com.edmin.reservation_system.rooms.RoomRepository;
+import com.edmin.reservation_system.rooms.RoomStatus;
+import jakarta.persistence.EntityNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -21,15 +25,22 @@ public class ReservationAvailabilityService {
     );
 
 
-    public ReservationAvailabilityService(ReservationRepository repository) {
+    private final RoomRepository roomRepository;
+
+    public ReservationAvailabilityService(ReservationRepository repository, RoomRepository roomRepository) {
         this.repository = repository;
+        this.roomRepository = roomRepository;
     }
 
-
-    public boolean isReservationAvailable (Long roomId, LocalDate startDate, LocalDate endDate) {
-
+    public boolean isReservationAvailable(Long roomId, LocalDate startDate, LocalDate endDate) {
         if (!endDate.isAfter(startDate)) {
             throw new IllegalArgumentException("start date must be 1 day earlier than end date");
+        }
+
+        RoomEntity room = roomRepository.findById(roomId)
+                .orElseThrow(() -> new EntityNotFoundException("Room not found with id = " + roomId));
+        if (room.getStatus() != RoomStatus.AVAILABLE) {
+            return false;
         }
 
         List<Long> conflictingIds = repository.findConflictReservationIds(roomId, startDate, endDate, activeStatuses);
